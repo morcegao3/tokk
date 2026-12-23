@@ -64,16 +64,9 @@ inline double shape (int type, double x)
     }
 }
 
-struct Params
+struct BusParams
 {
-    double punchLevel = 100, punchTune = 0, pogo = 0;
-    double tailLevel = 100, tailStart = 70, length = 392, tailTune = 0, drop = 0;
-    bool gateOn = true; double gateDepth = 0, gateRate = 4, gateWidth = 60, gateStep = 0;
-    std::array<bool, 3> distOn { true, true, true };
-    std::array<int, 3> distType { 0, 1, 2 };
-    std::array<double, 3> drive { 48, 52, 42 }, freq { 140, 850, 2400 }, boost { 8, 11, 13 };
-    double distMix = 0, tone = 62, clip = 0;
-    bool eqOn = true;
+    double clip = 0; bool eqOn = true;
     std::array<double, 4> eqFreq { 60, 300, 2000, 8000 }, eqGain { 0, 0, 0, 0 }, eqQ { 0.7, 1, 1, 0.7 };
 };
 
@@ -111,7 +104,7 @@ inline double detectPitch (const std::vector<float>& src)
 // Where the tail starts, in ms: the first point where cycles already last as long as the final note.
 inline double findTailStart (const std::vector<float>& x, double hz)
 {
-    if (hz <= 0) return 70;
+    if (hz <= 0) return 110;
     Biquad a, b; a.set (Biquad::LowPass, hz * 2.2, 0.7, 0, kSampleRate); b = a;
     std::vector<double> z; double last = 0;
     for (size_t i = 0; i < std::min (x.size(), (size_t) (kSampleRate * 0.5)); ++i)
@@ -122,16 +115,16 @@ inline double findTailStart (const std::vector<float>& x, double hz)
     }
     const double T = kSampleRate / hz;
     for (size_t i = 0; i + 2 < z.size(); ++i)
-        if (z[i] > kSampleRate * 0.03 && std::abs (z[i + 1] - z[i] - T) < T * 0.14 && std::abs (z[i + 2] - z[i + 1] - T) < T * 0.14)
-            return std::round (clampd (z[i] / kSampleRate * 1000, 35, 180));
-    return 70;
+        if (z[i] > kSampleRate * 0.08 && std::abs (z[i + 1] - z[i] - T) < T * 0.14 && std::abs (z[i + 2] - z[i + 1] - T) < T * 0.14)
+            return std::round (clampd (z[i] / kSampleRate * 1000, 80, 180));
+    return 110;
 }
 
 // A loaded kick, immutable once built, so the audio thread can read it without locks.
 struct Kick
 {
     std::vector<float> l, r, mono;
-    double hz = 0, start = 70;
+    double hz = 0, start = 110, gain = 1;
     std::vector<double> env;                    // RMS every 10 ms, to find where the tail fades out
     static constexpr int kWin = 441;
 
@@ -157,125 +150,17 @@ struct Kick
     }
 };
 
-// ---- one playing kick ------------------------------------------------------------------------
-class Voice
-{
-public:
-    void start (std::shared_ptr<const Kick> k, int midiNote, double velocityGain, double sampleRate, const Params& p)
-    {
-        kick = std::move (k); note = midiNote; vel = velocityGain; sr = sampleRate; t = 0; fade = 1; fadeStep = 0; gv = 1; levA = levB = 0;
-        gap = p.tailStart / 1000; const double at = gap * kSampleRate;
-        rate = kick->hz > 0 ? midiHz (note) / kick->hz : std::pow (2.0, (note - 29) / 12.0);
-        if (kick->hz > 0) { while (rate > 1.4143) rate /= 2; while (rate < 0.7071) rate *= 2; }   // nearest octave
-        const double per = kick->hz > 0 ? kSampleRate / kick->hz : 1000;
-        end = kick->tailEnd (at); xf = std::min (per, 900.0);
-        const double cycles = std::floor (((end - at) * 0.6 - xf) / per); loop = cycles > 0 ? cycles * per : 0;
-        posP = 0; posT = at - kFade * kSampleRate;
-        for (auto& c : ch) c.reset();
-        prev = { 0, 0 };
-    }
-    bool active() const { return kick != nullptr; }
-    void stop() { kick.reset(); }
-    void choke() { if (active() && fadeStep == 0) fadeStep = 1.0 / (0.004 * sr); }
-    bool choking() const { return fadeStep > 0; }
-    double timeMs() const { return t * 1000; }
-    int getNote() const { return note; }
-
-    // adds to l/r
-    void render (float* l, float* r, int n, const Params& p, double bpm)
-    {
-        if (! active()) return;
-        const double S = sr * 4, mix = p.distMix / 100, dur = p.length / 1000, gRate = bpm / 60 * p.gateRate, gd = p.gateOn ? p.gateDepth / 100 : 0;
-        const double rP = std::pow (2.0, p.punchTune / 12), rT = rate * std::pow (2.0, p.tailTune / 12), step = std::pow (2.0, p.gateStep / 12), inc = kSampleRate / sr;
-        const double pl = p.punchLevel / 100 * vel, tl = p.tailLevel / 100 * vel, smooth = 1 - std::exp (-1 / (0.0011 * sr)), lev = 1 - std::exp (-1 / (0.05 * sr));
-        std::array<double, 3> g {}; for (size_t i = 0; i < 3; ++i) g[i] = driveGain (p.drive[i]) * (i == 0 ? 1.0 : i == 1 ? 0.4 : 0.42);
-        if (mix > 0) for (auto& c : ch) c.set (p, S, sr);
-
-        for (int i = 0; i < n; ++i)
-        {
-            if (t > dur || fade <= 0) { stop(); return; }
-            const double k = clampd ((t - gap) / std::max (0.05, dur - gap), 0, 1), gx = t * gRate; const bool inTail = gd > 0 && t > gap; const int cut = (int) gx;
-            double a[2] { 0, 0 }, b[2] { 0, 0 };
-            if (t < gap + kFade)
-            {
-                const double w = clampd ((gap - t) / kFade, 0, 1); a[0] = Kick::read (kick->l, posP) * w; a[1] = Kick::read (kick->r, posP) * w;
-                posP += rP * (1 + p.pogo / 100 * 3 * std::exp (-t / 0.008)) * inc;
-            }
-            if (t >= gap - kFade)
-            {
-                b[0] = Kick::read (kick->l, posT); b[1] = Kick::read (kick->r, posT);
-                if (loop > 0 && posT > end - xf)      // tail too short for this note: repeat whole cycles, crossfaded
-                {
-                    const double u = (posT - (end - xf)) / xf;
-                    b[0] = b[0] * (1 - u) + Kick::read (kick->l, posT - loop) * u; b[1] = b[1] * (1 - u) + Kick::read (kick->r, posT - loop) * u;
-                }
-                posT += rT * (inTail && (cut & 1) ? step : 1.0) * (p.drop > 0 ? std::pow (2.0, -p.drop * k * k * k / 12) : 1.0) * inc;
-                if (loop > 0) while (posT >= end) posT -= loop;
-            }
-            gv += ((inTail && gx - cut > p.gateWidth / 100 ? 1 - gd : 1.0) - gv) * smooth;
-            const double wt = clampd ((t - gap + kFade) / kFade, 0, 1) * gv; b[0] *= wt; b[1] *= wt;
-
-            if (mix > 0)   // parallel distortion, tail only, kept at the level of the clean signal
-            {
-                double w[2];
-                for (size_t c = 0; c < 2; ++c) { w[c] = ch[c].run (prev[c], b[c], p, g); prev[c] = b[c]; }
-                levA += (b[0] * b[0] + b[1] * b[1] - levA) * lev; levB += (w[0] * w[0] + w[1] * w[1] - levB) * lev;
-                const double m = std::min (4.0, std::sqrt ((levA + 1e-9) / (levB + 1e-9)));
-                for (int c = 0; c < 2; ++c) b[c] = b[c] * (1 - mix) + w[c] * m * mix;
-            }
-            const double out = clampd ((dur - t) / 0.015, 0, 1) * fade;
-            l[i] += (float) ((a[0] * pl + b[0] * tl) * out); r[i] += (float) ((a[1] * pl + b[1] * tl) * out);
-            t += 1 / sr; fade -= fadeStep;
-        }
-    }
-
-private:
-    static constexpr double kFade = 0.004;
-    struct Channel
-    {
-        std::array<Biquad, 3> eq; Biquad dc1, dc2, tone, aa1, aa2;
-        void reset() { for (auto& e : eq) e.reset(); for (auto* b : { &dc1, &dc2, &tone, &aa1, &aa2 }) b->reset(); }
-        void set (const Params& p, double S, double sr)
-        {
-            const double q[3] { 0.9, 1.3, 0.8 };
-            for (size_t i = 0; i < 3; ++i) eq[i].set (Biquad::Peak, p.freq[i], q[i], p.distOn[i] ? p.boost[i] : 0, S);
-            dc1.set (Biquad::HighPass, 28, 0.7, 0, S); dc2.set (Biquad::HighPass, 28, 0.7, 0, S);
-            tone.set (Biquad::LowPass, 1500 * std::pow (2.0, p.tone / 100 * 3.3), 0.7, 0, S);
-            aa1.set (Biquad::LowPass, sr * 0.42, 0.54, 0, S); aa2.set (Biquad::LowPass, sr * 0.42, 1.31, 0, S);
-        }
-        double run (double from, double to, const Params& p, const std::array<double, 3>& g)
-        {
-            double v = 0;
-            for (int o = 1; o <= 4; ++o)          // 4x oversampling
-            {
-                v = from + (to - from) * o / 4;
-                if (p.distOn[0]) v = shape (p.distType[0], eq[0].run (v) * g[0]);
-                v = dc1.run (v);
-                if (p.distOn[1]) v = shape (p.distType[1], eq[1].run (v) * g[1]);
-                v = dc2.run (v);
-                if (p.distOn[2]) v = shape (p.distType[2], eq[2].run (v) * g[2]);
-                v = aa2.run (aa1.run (tone.run (v)));
-            }
-            return v;
-        }
-    };
-    std::shared_ptr<const Kick> kick;
-    std::array<Channel, 2> ch; std::array<double, 2> prev { 0, 0 };
-    double sr = 44100, t = 0, gap = 0.07, rate = 1, end = 0, xf = 0, loop = 0, posP = 0, posT = 0, gv = 1, vel = 1, fade = 1, fadeStep = 0, levA = 0, levB = 0;
-    int note = 29;
-};
-
 // ---- output EQ and clip, shared by all voices ----------------------------------------------------
 class Bus
 {
 public:
-    static void setBand (Biquad& b, int i, const Params& p, double sr)
+    static void setBand (Biquad& b, int i, const BusParams& p, double sr)
     {
         const Biquad::Type type[4] { Biquad::LowShelf, Biquad::Peak, Biquad::Peak, Biquad::HighShelf }; const auto k = (size_t) i;
         b.set (type[i], p.eqFreq[k], p.eqQ[k], p.eqGain[k], sr);
     }
     void reset() { for (auto& c : bands) for (auto& b : c) b.reset(); }
-    void process (float* l, float* r, int n, const Params& p, double sr)
+    void process (float* l, float* r, int n, const BusParams& p, double sr)
     {
         const double c = p.clip / 100; float* chan[2] { l, r };
         for (size_t k = 0; k < 2; ++k)

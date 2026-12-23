@@ -73,37 +73,55 @@ private:
     TokkProcessor& proc; Preview& preview; int hover = -1, drag = -1;
 };
 
-struct Curve final : juce::Component   // transfer curve and pre-EQ of one distortion stage
+// drawable volume and pitch over the tail: drag the five points
+class CurveView final : public juce::Component
 {
-    Curve (TokkProcessor& p, int i) : proc (p), index (i) { setInterceptsMouseClicks (false, false); }
-    void paint (juce::Graphics&) override; TokkProcessor& proc; int index;
+public:
+    explicit CurveView (TokkProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override; void mouseDoubleClick (const juce::MouseEvent&) override;
+    std::function<void (const juce::String&)> onTouch; bool pitch = false;
+private:
+    juce::String id (int i) const { return (pitch ? "cp" : "cv") + juce::String (i + 1); } float yFor (const juce::String&) const; float xFor (int i) const { return 10 + (float) i * ((float) getWidth() - 20) / 4; } int nearest (float x) const { return juce::jlimit (0, 4, juce::roundToInt ((x - 10) / (((float) getWidth() - 20) / 4))); }
+    TokkProcessor& proc; int drag = -1;
+};
+
+// one layer of the kick: on/off, lock, source, level
+class Tile final : public juce::Component, public juce::FileDragAndDropTarget
+{
+public:
+    Tile (TokkProcessor&, int layer); void paint (juce::Graphics&) override; void resized() override; void mouseUp (const juce::MouseEvent&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; } void fileDragEnter (const juce::StringArray&, int, int) override { over = true; repaint(); } void fileDragExit (const juce::StringArray&) override { over = false; repaint(); }
+    void filesDropped (const juce::StringArray& f, int, int) override { over = false; repaint(); if (onDrop) onDrop (juce::File (f[0])); }
+    std::function<void()> onSelect, onMenu; std::function<void (int)> onStep; std::function<void()> onDice; std::function<void (const juce::File&)> onDrop; bool selected = false; Knob level;
+private:
+    TokkProcessor& proc; int layer; bool over = false; juce::ToggleButton led; juce::AudioProcessorValueTreeState::ButtonAttachment link;
+};
+
+// the user's sample folder, filtered to the selected layer
+class Browser final : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit Browser (TokkProcessor&); void paint (juce::Graphics&) override; void resized() override; void mouseUp (const juce::MouseEvent&) override; void show (int layer); void refresh(); std::function<void (const juce::File&)> onPick; std::function<void()> onFolder;
+private:
+    int getNumRows() override { return (int) shown.size(); } void paintListBoxItem (int, juce::Graphics&, int, int, bool) override; void selectedRowsChanged (int) override; juce::String getNameForRow (int r) override { return juce::isPositiveAndBelow (r, (int) shown.size()) ? shown[(size_t) r].file.getFileNameWithoutExtension() : juce::String(); }
+    TokkProcessor& proc; juce::TextEditor search; juce::ListBox list; std::vector<Library::Item> shown; int layer = 0, seen = -1; bool filling = false;
 };
 } // namespace ui
 
 class TokkEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    explicit TokkEditor (TokkProcessor&);
-    ~TokkEditor() override;
-    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }
-    void resized() override;
-    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() > 0; }
-    void fileDragEnter (const juce::StringArray&, int, int) override { over = true; panel.repaint(); }
-    void fileDragExit (const juce::StringArray&) override { over = false; panel.repaint(); }
-    void filesDropped (const juce::StringArray&, int, int) override;
-    static constexpr int W = 980, H = 482;
-
+    explicit TokkEditor (TokkProcessor&); ~TokkEditor() override;
+    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); } void resized() override;
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() > 0; } void fileDragEnter (const juce::StringArray&, int, int) override { over = true; panel.repaint(); } void fileDragExit (const juce::StringArray&) override { over = false; panel.repaint(); } void filesDropped (const juce::StringArray&, int, int) override;
+    void select (int layer);
+    static constexpr int W = 1240, H = 652, L = 251;
 private:
-    struct Panel final : juce::Component { TokkEditor& e; explicit Panel (TokkEditor& o) : e (o) {} void paint (juce::Graphics& g) override { e.paintPanel (g); } void paintOverChildren (juce::Graphics& g) override { if (e.over) { g.setColour (ui::green); g.drawRect (0, 54, W, 190, 3); } } void mouseUp (const juce::MouseEvent& m) override { e.panelClick (m); } };
-    void timerCallback() override; void paintPanel (juce::Graphics&); void panelClick (const juce::MouseEvent&);
-    void load (const juce::File&); void browse(); void showMenu(); void say (const juce::String&);
-    ui::Knob& knob (const juce::String& id, const juce::String& name, juce::Colour, juce::Rectangle<int>, bool big = false);
-    void led (const juce::String& id, juce::Colour, int x, int y);
-
-    TokkProcessor& proc; ui::Look look; Panel panel { *this }; ui::Preview preview; ui::WaveView wave { proc, preview }; ui::EqView eq { proc, preview };
-    juce::OwnedArray<ui::Knob> knobs; juce::OwnedArray<juce::ToggleButton> leds; juce::OwnedArray<juce::ComboBox> types; juce::OwnedArray<ui::Curve> curves;
-    juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> ledLinks; juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeLinks;
-    juce::TooltipWindow tips { this, 900 }; std::unique_ptr<juce::FileChooser> chooser;
-    juce::String message; float meter = 0; bool over = false; std::vector<float> seen; int seenKick = -1, seenNote = -1;
+    struct Panel final : juce::Component { TokkEditor& e; explicit Panel (TokkEditor& o) : e (o) {} void paint (juce::Graphics& g) override { e.paintPanel (g); } void paintOverChildren (juce::Graphics& g) override { if (e.over) { g.setColour (ui::green); g.drawRect (L, 54, 620, 190, 3); } } void mouseUp (const juce::MouseEvent& m) override { e.panelClick (m); } };
+    void timerCallback() override; void paintPanel (juce::Graphics&); void panelClick (const juce::MouseEvent&); void mainMenu(); void layerMenu (int); void stylesMenu(); void browse (int layer); void say (const juce::String&); void result (bool ok);
+    ui::Knob* knob (const juce::String& id, const juce::String& name, juce::Colour, juce::Rectangle<int>, bool big = false); void led (const juce::String& id, juce::Colour, int x, int y); void row (std::initializer_list<const char*> ids, int x, int y, int w, int h, juce::Colour);
+    TokkProcessor& proc; ui::Look look; Panel panel { *this }; ui::Preview preview; ui::WaveView wave { proc, preview }; ui::EqView eq { proc, preview }; ui::Browser browser { proc }; ui::CurveView curves { proc };
+    juce::OwnedArray<ui::Tile> tiles; juce::OwnedArray<ui::Knob> knobs, layerKnobs; juce::OwnedArray<juce::ToggleButton> leds; juce::OwnedArray<juce::ComboBox> types; juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> ledLinks; juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeLinks;
+    std::unique_ptr<juce::FileChooser> chooser; juce::String message; float meter = 0; bool over = false; int current = 0, seenSound = -1, seenSlots = -1, libSeen = -1; bool seenSample = false; std::vector<float> seen;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TokkEditor)
 };

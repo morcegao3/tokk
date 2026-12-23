@@ -1,6 +1,6 @@
 # Tokk
 
-Sampler de kicks para hardstyle (VST3). Cargas un kick terminado, el punch queda intacto y la cola se afina a cada nota.
+Constructor de kicks para hardstyle (VST3). Monta kicks nuevos combinando piezas de tus propios samples, o con su sintetizador si no tienes ninguno.
 
 ## Conseguir el plugin para Windows
 
@@ -12,12 +12,13 @@ Sampler de kicks para hardstyle (VST3). Cargas un kick terminado, el punch queda
 
 ## Uso
 
-- Arrastra un kick a la ventana (WAV, AIFF, FLAC, OGG o MP3) y toca notas en el piano roll.
-- Mueve las marcas **Tail** y **End** sobre la onda. Un clic en la onda reproduce el kick.
-- Clic derecho en un knob para escribir un valor; doble clic para resetearlo.
-- Las distorsiones solo suenan si subes **Dist mix**.
-- El kick se guarda dentro del proyecto.
-- Una nota nueva corta la anterior. La velocidad 100 (la normal de FL) suena a volumen completo.
+- **Generate** crea un kick nuevo. Elige el estilo al lado, y si usa tus samples o solo el sintetizador.
+- Un kick son cinco capas: Punch, Tok, Click, Tail y Texture. En cada una: luz para encender, dado para cambiar solo esa, candado para conservarla al generar y flechas para pasar al sample siguiente.
+- La lista de la izquierda muestra los samples de tu carpeta para la capa elegida. Un clic la carga y la toca.
+- Arrastra un kick terminado a la onda y se separa en punch y cola. Arrastra un sample a una capa y va a esa capa.
+- Las flechas junto al nombre vuelven a los kicks anteriores.
+- La cola se afina a la nota que toques. La velocidad 100 (la normal de FL) suena a volumen completo.
+- Los samples en uso se guardan dentro del proyecto. Tus carpetas solo se leen.
 
 ## Compilar en local
 

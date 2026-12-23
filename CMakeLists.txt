@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")
 # static runtime on Windows, so the plugin needs no extra Microsoft installers
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(Tokk VERSION 0.1.0 LANGUAGES C CXX)
+project(Tokk VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -41,7 +41,7 @@ if(TOKK_TESTS)
   juce_add_console_app(TokkTest PRODUCT_NAME "TokkTest")
   target_sources(TokkTest PRIVATE Tests/Test.cpp Source/Processor.cpp Source/Editor.cpp)
   target_include_directories(TokkTest PRIVATE Source)
-  target_compile_definitions(TokkTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XINPUT=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_VersionString="0.1.0"
+  target_compile_definitions(TokkTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XINPUT=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_VersionString="0.2.0"
     JucePlugin_Name="Tokk" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0)
   target_link_libraries(TokkTest PRIVATE TokkData juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 endif()
