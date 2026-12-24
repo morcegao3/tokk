@@ -108,11 +108,20 @@ int WaveView::hit (Point<float> pt) const
 void WaveView::mouseMove (const MouseEvent& e) { setMouseCursor (hit (e.position) ? MouseCursor::LeftRightResizeCursor : MouseCursor::PointingHandCursor); }
 void WaveView::mouseDown (const MouseEvent& e)
 {
-    if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; } drag = hit (e.position);
+    if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; } dragOut = false; drag = hit (e.position);
     if (drag) { const auto* id = drag == 1 ? "tst" : "len"; grab = e.position.x - xFor (value (proc, id)); proc.state.getParameter (id)->beginChangeGesture(); }
 }
-void WaveView::mouseDrag (const MouseEvent& e) { if (drag) { auto* p = proc.state.getParameter (drag == 1 ? "tst" : "len"); p->setValueNotifyingHost (p->convertTo0to1 ((float) ((e.position.x - grab) / (float) getWidth() * preview.windowMs))); } }
-void WaveView::mouseUp (const MouseEvent& e) { if (e.mods.isPopupMenu()) return; if (drag) { proc.state.getParameter (drag == 1 ? "tst" : "len")->endChangeGesture(); drag = 0; proc.previewWhenReady(); } else proc.preview (proc.lastNote); }
+void WaveView::mouseDrag (const MouseEvent& e)
+{
+    if (! drag && ! dragOut && ! e.mods.isPopupMenu() && e.getDistanceFromDragStart() > 6)
+    {
+        const auto file = proc.wavForDrag(); if (file == File()) { if (onTouch) onTouch ("Could not write the WAV"); return; }
+        dragOut = true; if (onTouch) onTouch ("Drop it in your DAW: " + file.getFileName());
+        Component::SafePointer<WaveView> safe (this); if (! DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this, [safe] { if (safe) safe->dragEnded = Time::getMillisecondCounter(); })) dragOut = false;
+        return;
+    }
+    if (drag) { auto* p = proc.state.getParameter (drag == 1 ? "tst" : "len"); p->setValueNotifyingHost (p->convertTo0to1 ((float) ((e.position.x - grab) / (float) getWidth() * preview.windowMs))); } }
+void WaveView::mouseUp (const MouseEvent& e) { if (e.mods.isPopupMenu() || dragOut) { dragOut = false; return; } if (drag) { proc.state.getParameter (drag == 1 ? "tst" : "len")->endChangeGesture(); drag = 0; proc.previewWhenReady(); } else proc.preview (proc.lastNote); }
 
 Point<float> EqView::node (int i) const { const String n (i + 1); return { Preview::hzToX (value (proc, "ef" + n)) * (float) getWidth(), plotHeight() / 2 - value (proc, "eg" + n) / 15 * (plotHeight() / 2 - 10) }; }
 int EqView::nearest (Point<float> p) const { int b = -1; float m = 20; for (int i = 0; i < 4; ++i) if (const float d = node (i).getDistanceFrom (p); d < m) { m = d; b = i; } return b; }
@@ -203,7 +212,7 @@ TokkEditor::TokkEditor (TokkProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     setLookAndFeel (&look); addAndMakeVisible (panel); panel.setBounds (0, 0, W, H); auto touched = [this] (const String& s) { say (s); };
     panel.addAndMakeVisible (browser); browser.setBounds (0, kTop, 250, H - kTop); browser.onPick = [this] (const File& f) { result (proc.loadLayer (current, f)); }; browser.onFolder = [this] { chooser = std::make_unique<FileChooser> ("Choose the folder with your kicks and samples", proc.library->getFolder()); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this] (const FileChooser& c) { if (c.getResult().isDirectory()) { proc.library->setFolder (c.getResult()); browser.refresh(); } }); };
-    panel.addAndMakeVisible (wave); wave.setBounds (L, kTop, 620, 190); wave.onMenu = [this] { mainMenu(); }; panel.addAndMakeVisible (eq); eq.setBounds (L + 621, kTop + 27, W - L - 621, 163); eq.onTouch = touched; led ("oE", green, L + 621, kTop);
+    panel.addAndMakeVisible (wave); wave.setBounds (L, kTop, 620, 190); wave.onMenu = [this] { mainMenu(); }; wave.onTouch = touched; panel.addAndMakeVisible (eq); eq.setBounds (L + 621, kTop + 27, W - L - 621, 163); eq.onTouch = touched; led ("oE", green, L + 621, kTop);
     for (int i = 0; i < tokk::kLayers; ++i)
     {
         auto* t = tiles.add (new Tile (proc, i)); panel.addAndMakeVisible (t); const int w = (W - L + 1) / 5; t->setBounds (L + i * w, kTiles, w - 1, 72); t->level.onTouch = touched; t->onSelect = [this, i] { select (i); }; t->onMenu = [this, i] { layerMenu (i); }; t->onStep = [this, i] (int d) { proc.step (i, d); say (Library::niceName (proc.slot (i).name)); }; t->onDice = [this, i] { proc.regenerate (i); say (String ("New ") + String (kLayerNames[i]).toLowerCase()); }; t->onDrop = [this, i] (const File& f) { select (i); result (proc.loadLayer (i, f)); };
@@ -216,15 +225,15 @@ TokkEditor::TokkEditor (TokkProcessor& p) : AudioProcessorEditor (p), proc (p)
     knob ("dm", "Dist mix", violet, { L + 740, kFx + 27, 122, 80 }); knob ("br", "Dist tone", violet, { L + 862, kFx + 27, 122, 80 });
     panel.addAndMakeVisible (curves); curves.setBounds (L, kLow + 27, 490, H - kLow - 27); curves.onTouch = touched; led ("oG", cyan, L + 492, kLow); row ({ "gt", "gr", "gw", "gp" }, L + 492, kLow + 27, 245, 80, cyan); row ({ "ott", "fdr", "cl", "wd" }, L + 739, kLow + 27, 250, 80, green);
     knob ("vol", "Output", violet, { W - 184, 0, 92, 54 });
-    setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) W / H); setResizeLimits (W * 7 / 10, H * 7 / 10, W * 2, H * 2); select (0); say ({});
-    const float saved = (float) proc.state.state.getProperty ("zoom", 1.2f); setSize (roundToInt ((float) W * saved), roundToInt ((float) H * saved)); startTimerHz (40);
+    const double saved = proc.state.state.getProperty ("scale", proc.library->getWindowScale()); setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) W / H); setResizeLimits (W * 7 / 10, H * 7 / 10, W * 2, H * 2); select (0); say ({});
+    setSize (roundToInt (W * saved), roundToInt (H * saved)); sizeReady = true; startTimerHz (40);
 }
-TokkEditor::~TokkEditor() { stopTimer(); setLookAndFeel (nullptr); }
+TokkEditor::~TokkEditor() { stopTimer(); proc.library->setWindowScale ((double) getWidth() / W); setLookAndFeel (nullptr); }
 Knob* TokkEditor::knob (const String& id, const String& name, Colour c, Rectangle<int> r, bool big) { auto* k = knobs.add (new Knob (proc, id, name, c, big)); k->onTouch = [this] (const String& s) { say (s); }; panel.addAndMakeVisible (k); k->setBounds (r); return k; }
 void TokkEditor::led (const String& id, Colour c, int x, int y) { auto* b = leds.add (new ToggleButton()); b->setColour (ToggleButton::tickColourId, c); b->setTitle (proc.state.getParameter (id)->getName (32)); panel.addAndMakeVisible (b); b->setBounds (x, y, 28, 26); ledLinks.add (new AudioProcessorValueTreeState::ButtonAttachment (proc.state, id, *b)); }
 static String shortName (const String& id) { for (auto& d : paramDefs()) if (d.id == id) { auto n = d.name; for (auto* w : { "Punch ", "Tok ", "Click ", "Tail ", "Texture ", "Gate " }) if (n.startsWith (w) && n.length() > (int) strlen (w)) n = n.substring ((int) strlen (w)); return n.substring (0, 1).toUpperCase() + n.substring (1); } return id; }
 void TokkEditor::row (std::initializer_list<const char*> ids, int x, int y, int w, int h, Colour c) { const int n = (int) ids.size(); int i = 0; for (auto* id : ids) { knob (id, shortName (id), c, { x + w * i / n, y, w / n, h }); ++i; } }
-void TokkEditor::resized() { panel.setTransform (AffineTransform::scale ((float) getWidth() / (float) W)); proc.state.state.setProperty ("zoom", (float) getWidth() / (float) W, nullptr); }
+void TokkEditor::resized() { panel.setTransform (AffineTransform::scale ((float) getWidth() / (float) W)); if (sizeReady) proc.state.state.setProperty ("scale", (double) getWidth() / W, nullptr); }
 void TokkEditor::say (const String& s) { message = s; panel.repaint (0, 0, W, 54); }
 void TokkEditor::result (bool ok) { say (ok ? Library::niceName (proc.slot (current).name) : String ("Could not read that file")); }
 
@@ -242,7 +251,7 @@ void TokkEditor::paintPanel (Graphics& g)
 {
     g.fillAll (Colours::black); g.setGradientFill (ColourGradient (Colour (0xff383743), 0, 0, Colour (0xff26252e), 0, 54, false)); g.fillRect (0, 0, W, 53); g.setColour (Colours::white.withAlpha (0.1f)); g.fillRect (0, 0, W, 1); const Image logo = ImageCache::getFromMemory (BinaryData::Logo_png, BinaryData::Logo_pngSize); g.setOpacity (1.0f); g.setImageResamplingQuality (Graphics::highResamplingQuality); g.drawImage (logo, Rectangle<float> (12, 8, 226, 38), RectanglePlacement::xLeft | RectanglePlacement::yMid);
     auto tri = [&] (float x, float y, bool left, bool on) { Path p; if (left) p.addTriangle (x + 5, y - 6, x + 5, y + 6, x - 4, y); else p.addTriangle (x - 5, y - 6, x - 5, y + 6, x + 4, y); g.setColour (dim.withAlpha (on ? 1.0f : 0.25f)); g.fillPath (p); };
-    const Rectangle<int> lcd (L, 6, 440, 42); g.setColour (screen); g.fillRect (lcd); tri ((float) L + 18, 27, true, proc.canGo (-1)); tri ((float) L + 422, 27, false, proc.canGo (1)); g.setFont (font (19)); g.setColour (Colour (0xffcdb2ff)); g.drawText (proc.title, lcd.withHeight (24).reduced (36, 0), Justification::centred); g.setFont (font (13.5f)); g.setColour (dim); g.drawText (message.isNotEmpty() ? message : "Arrows go back to earlier kicks", lcd.withTrimmedTop (23).reduced (36, 0), Justification::centred);
+    const Rectangle<int> lcd (L, 6, 440, 42); g.setColour (screen); g.fillRect (lcd); tri ((float) L + 18, 27, true, proc.canGo (-1)); tri ((float) L + 422, 27, false, proc.canGo (1)); g.setFont (font (19)); g.setColour (Colour (0xffcdb2ff)); g.drawText (proc.title, lcd.withHeight (24).reduced (36, 0), Justification::centred); g.setFont (font (13.5f)); g.setColour (dim); g.drawText (message.isNotEmpty() ? message : "Drag the wave into your DAW to drop the WAV", lcd.withTrimmedTop (23).reduced (36, 0), Justification::centred);
     g.setColour (screen); g.fillRect (L + 448, 6, 150, 42); g.setFont (font (16)); g.setColour (ink); g.drawText (kStyleNames[jlimit (0, 4, proc.style())], L + 460, 6, 110, 24, Justification::centredLeft); g.setFont (font (13)); g.setColour (dim); g.drawText (proc.synthOnly() ? "from synth" : "from samples", L + 460, 28, 110, 16, Justification::centredLeft); Path d; d.addTriangle ((float) L + 577, 24, (float) L + 589, 24, (float) L + 583, 31); g.fillPath (d);
     g.setGradientFill (ColourGradient (Colour (0xffb78cff), 0, 6, Colour (0xff8a4cf0), 0, 48, false)); g.fillRect (L + 606, 6, 150, 42); g.setColour (Colour (0xff140527)); g.setFont (font (19, true)); g.drawText ("Generate", L + 606, 6, 150, 42, Justification::centred);
     g.setColour (screen); g.fillRect (W - 86, 6, 26, 42); const float db = Decibels::gainToDecibels (meter, -60.0f); for (int i = 0; i < 14; ++i) { const float v = -36 + 36 * (float) (i + 1) / 14; g.setColour ((i > 12 ? red : i > 9 ? Colour (0xffe8d44f) : green).withAlpha (db >= v - 2.6f ? 1.0f : 0.13f)); g.fillRect (W - 82, 44 - i * 3 - 2, 8, 2); g.fillRect (W - 72, 44 - i * 3 - 2, 8, 2); } g.setColour (dim); for (int i = 0; i < 3; ++i) g.fillRect (W - 40, 19 + i * 7, 20, 2);
@@ -274,7 +283,8 @@ void TokkEditor::mainMenu()
     m.addSeparator(); m.addItem ("Tokk " JucePlugin_VersionString, false, false, nullptr); m.showMenuAsync (PopupMenu::Options().withMousePosition());
 }
 void TokkEditor::browse (int layer) { chooser = std::make_unique<FileChooser> (layer < 0 ? "Load a finished kick" : "Load a sample", proc.library->getFolder(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3"); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, layer] (const FileChooser& c) { if (! c.getResult().existsAsFile()) return; if (layer < 0) say (proc.loadWhole (c.getResult()) ? "Split into punch and tail" : "Could not read that file"); else result (proc.loadLayer (layer, c.getResult())); select (current); }); }
-void TokkEditor::filesDropped (const StringArray& f, int, int) { over = false; panel.repaint(); say (proc.loadWhole (File (f[0])) ? "Split into punch and tail" : "Could not read that file"); select (current); }
+void TokkEditor::filesDropped (const StringArray& f, int, int) { over = false; panel.repaint(); if (File (f[0]).isAChildOf (TokkProcessor::dragFolder())) return;   // our own kick, let go over the window
+    say (proc.loadWhole (File (f[0])) ? "Split into punch and tail" : "Could not read that file"); select (current); }
 void TokkEditor::timerCallback()
 {
     std::vector<float> now; for (auto* p : proc.getParameters()) now.push_back (p->getValue()); if (now != seen) { seen = std::move (now); curves.repaint(); eq.repaint(); wave.repaint(); for (auto* t : tiles) t->repaint(); }

@@ -17,6 +17,7 @@ Constructor de kicks para hardstyle (VST3). Monta kicks nuevos combinando piezas
 - La lista de la izquierda muestra los samples de tu carpeta para la capa elegida. Un clic la carga y la toca.
 - Arrastra un kick terminado a la onda y se separa en punch y cola. Arrastra un sample a una capa y va a esa capa.
 - Las flechas junto al nombre vuelven a los kicks anteriores.
+- Arrastra la onda a la playlist, al channel rack o a una carpeta para soltar el kick en WAV. Se guarda en `Documentos\Tokk\Kicks`.
 - La cola se afina a la nota que toques. La velocidad 100 (la normal de FL) suena a volumen completo.
 - Los samples en uso se guardan dentro del proyecto. Tus carpetas solo se leen.
 

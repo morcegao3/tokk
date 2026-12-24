@@ -52,6 +52,8 @@ public:
     tokk::Model model() const;
     std::shared_ptr<const tokk::Rendered> rendered (int note) const { const juce::SpinLock::ScopedLockType l (cacheLock); return cache[(size_t) (note % 12)]; }
     bool exportWav (const juce::File&, int note) const;
+    static juce::File dragFolder() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Tokk/Kicks"); }
+    juce::File wavForDrag() const;                           // writes the current kick and returns the file
 
     juce::AudioProcessorValueTreeState state; juce::SharedResourcePointer<Library> library; juce::String title { "Init" };
     std::atomic<float> level { 0 }; std::atomic<double> playMs { -1 }, bpm { 150 }; std::atomic<int> lastNote { 41 }, soundVersion { 0 }, slotVersion { 0 };

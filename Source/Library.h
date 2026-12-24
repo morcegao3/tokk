@@ -19,6 +19,7 @@ public:
     ~Library() override { stopThread (4000); }
 
     void setFolder (const juce::File& f) { prefs->setValue ("folder", f.getFullPathName()); prefs->saveIfNeeded(); scan (f); }
+    double getWindowScale() const { return juce::jlimit (0.7, 2.0, prefs->getDoubleValue ("windowScale", 1.2)); } void setWindowScale (double s) { if (s >= 0.7) prefs->setValue ("windowScale", s); }
     juce::File getFolder() const { return folder; }
     bool scanning() const { return isThreadRunning(); }
     std::atomic<int> version { 0 };

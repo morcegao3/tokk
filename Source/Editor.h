@@ -52,10 +52,10 @@ public:
     void mouseMove (const juce::MouseEvent&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override;
     void retarget(); bool animate();
     bool dragging() const { return drag != 0; }
-    std::function<void()> onMenu, onLoad;
+    std::function<void()> onMenu; std::function<void (const juce::String&)> onTouch; juce::uint32 dragEnded = 0;
 private:
     int hit (juce::Point<float>) const; float xFor (double ms) const { return (float) (ms / preview.windowMs * getWidth()); }
-    TokkProcessor& proc; Preview& preview; std::vector<float> lo, hi, toLo, toHi; int drag = 0; float grab = 0; double playhead = -1; bool moved = false;
+    TokkProcessor& proc; Preview& preview; std::vector<float> lo, hi, toLo, toHi; int drag = 0; float grab = 0; double playhead = -1; bool dragOut = false;
 };
 
 class EqView final : public juce::Component
@@ -122,6 +122,6 @@ private:
     ui::Knob* knob (const juce::String& id, const juce::String& name, juce::Colour, juce::Rectangle<int>, bool big = false); void led (const juce::String& id, juce::Colour, int x, int y); void row (std::initializer_list<const char*> ids, int x, int y, int w, int h, juce::Colour);
     TokkProcessor& proc; ui::Look look; Panel panel { *this }; ui::Preview preview; ui::WaveView wave { proc, preview }; ui::EqView eq { proc, preview }; ui::Browser browser { proc }; ui::CurveView curves { proc };
     juce::OwnedArray<ui::Tile> tiles; juce::OwnedArray<ui::Knob> knobs, layerKnobs; juce::OwnedArray<juce::ToggleButton> leds; juce::OwnedArray<juce::ComboBox> types; juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> ledLinks; juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeLinks;
-    std::unique_ptr<juce::FileChooser> chooser; juce::String message; float meter = 0; bool over = false; int current = 0, seenSound = -1, seenSlots = -1, libSeen = -1; bool seenSample = false; std::vector<float> seen;
+    std::unique_ptr<juce::FileChooser> chooser; juce::String message; float meter = 0; bool over = false, sizeReady = false; int current = 0, seenSound = -1, seenSlots = -1, libSeen = -1; bool seenSample = false; std::vector<float> seen;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TokkEditor)
 };

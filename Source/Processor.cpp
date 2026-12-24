@@ -211,6 +211,13 @@ bool TokkProcessor::exportWav (const File& f, int note) const
     auto w = wav.createWriterFor (out, AudioFormatWriterOptions().withSampleRate (tokk::kSampleRate).withNumChannels (2).withBitsPerSample (24)); if (! w) return false; const float* d[] { k->l.data(), k->r.data() }; return w->writeFromFloatArrays (d, 2, (int) k->l.size());
 }
 
+// The DAW keeps pointing at the file it is given, so it goes in Documents and not in a temporary folder.
+File TokkProcessor::wavForDrag() const
+{
+    const int note = lastNote; const auto name = File::createLegalFileName (title + " " + MidiMessage::getMidiNoteName (note, true, true, 5)); const auto temp = dragFolder().getChildFile ("." + name + ".tmp"); if (dragFolder().createDirectory().failed() || ! exportWav (temp, note)) return {};
+    for (int i = 1; i < 1000; ++i) { const auto f = dragFolder().getChildFile (name + (i > 1 ? " " + String (i) : String()) + ".wav"); if (f.existsAsFile()) { if (! f.hasIdenticalContentTo (temp)) continue; temp.deleteFile(); return f; } return temp.moveFileTo (f) ? f : File(); } return {};
+}
+
 // The sounds in use travel inside the project, so it still plays if a file is moved.
 void TokkProcessor::getStateInformation (MemoryBlock& dest)
 {
